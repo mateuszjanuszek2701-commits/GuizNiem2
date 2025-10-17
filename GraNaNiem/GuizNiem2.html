@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GuizNiem2</title>
+<style>
+body {
+  background-image: url('Obrazy/FlagaNiemiec1.png'); /* <-- Twoje tło */
+  background-size: cover;
+  background-position: center;
+  font-family: Arial, sans-serif;
+  color: #fff;
+  text-align: center;
+  margin: 0;
+  padding: 0;
+}
+.container {
+  background-color: rgba(0,0,0,0.65);
+  padding: 25px;
+  border-radius: 20px;
+  max-width: 600px;
+  margin: 100px auto;
+}
+button {
+  background: linear-gradient(90deg, #ffd700, #ffae00);
+  color: #000;
+  border: none;
+  padding: 10px 25px;
+  font-size: 16px;
+  margin-top: 10px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+#answers button { display:block; width:80%; margin:8px auto; }
+#timer { font-size: 24px; color: #ffcc00; font-weight: bold; margin-top: 10px; }
+table { width:100%; margin-top:15px; border-collapse: collapse; color:#fff; }
+th, td { padding:10px; border-bottom:1px solid rgba(255,255,255,0.2); }
+th { background: rgba(255,255,255,0.1); color:#ffd700; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<audio id="backgroundMusic" loop>
+  <source src="Muzyka/Wojanek.mp3" type="audio/mpeg"> <!-- <-- Twoja muzyka -->
+</audio>
+<button id="toggleMusic">🎵 Włącz/Wyłącz muzykę</button>
+
+<div class="container" id="startScreen">
+  <h1>GuizNiem2</h1>
+  <p>Wähle die richtige Übersetzung für jedes Wort.<br>Du hast 10 Sekunden Zeit!</p>
+  <input type="text" id="nickname" placeholder="Dein Name" />
+  <br>
+  <button id="startBtn">Start</button>
+</div>
+
+<div class="container" id="quizScreen" style="display:none;">
+  <h2 id="question"></h2>
+  <div id="answers"></div>
+  <div id="timer">⏳ 10</div>
+</div>
+
+<div class="container" id="endScreen" style="display:none;">
+  <h2>Ende!</h2>
+  <p id="scoreDisplay"></p>
+  <h3>🏆 Top 20 Spieler</h3>
+  <table id="leaderboard">
+    <thead><tr><th>Platz</th><th>Name</th><th>Punkte</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <button onclick="location.reload()">Nochmal spielen</button>
+</div>
+
+<script>
+const music = document.getElementById("backgroundMusic");
+document.getElementById("toggleMusic").addEventListener("click",()=>{if(music.paused) music.play(); else music.pause();});
+
+const startScreen = document.getElementById("startScreen");
+const quizScreen = document.getElementById("quizScreen");
+const endScreen = document.getElementById("endScreen");
+const questionEl = document.getElementById("question");
+const answersEl = document.getElementById("answers");
+const timerEl = document.getElementById("timer");
+const scoreDisplay = document.getElementById("scoreDisplay");
+const leaderboardTable = document.querySelector("#leaderboard tbody");
+const startBtn = document.getElementById("startBtn");
+
+// ⚡ JSONBin Config
+const BIN_ID="68f28c17ae596e708f194d39";      // <-- tu wstaw swoje Bin ID z JSONBin
+const SECRET_KEY="$2a$10$l.iXQb4B2rpqFmZpbu0.ieG71Z.5C/QF8xPXeMgUugzIb89thoDqu"; // <-- tu wstaw swój Secret Key
+
+let playerName="", score=0, currentQuestion=0, timeLeft=10, timer;
+
+// ⚡ Pobranie pytań z JSONBin
+let questions=[];
+fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+  method:"GET",
+  headers: { "X-Master-Key": SECRET_KEY }
+})
+.then(r=>r.json())
+.then(data=>{
+  questions = data.record.questions;
+});
+
+startBtn.addEventListener("click",startGame);
+
+function startGame(){
+  playerName=document.getElementById("nickname").value.trim()||"Anonim";
+  startScreen.style.display="none";
+  quizScreen.style.display="block";
+  score=0; currentQuestion=0;
+  nextQuestion();
+}
+
+function nextQuestion(){
+  if(currentQuestion>=questions.length) return endGame();
+  const q=questions[currentQuestion];
+  questionEl.textContent=`Was ist "${q.word}"?`;
+  answersEl.innerHTML="";
+  q.options.forEach(opt=>{
+    const btn=document.createElement("button");
+    btn.textContent=opt;
+    btn.onclick=()=>checkAnswer(opt);
+    answersEl.appendChild(btn);
+  });
+  resetTimer();
+}
+
+function resetTimer(){
+  clearInterval(timer);
+  timeLeft=10;
+  timerEl.textContent=`⏳ ${timeLeft}`;
+  timer=setInterval(()=>{
+    timeLeft--;
+    timerEl.textContent=`⏳ ${timeLeft}`;
+    if(timeLeft<=0){clearInterval(timer); endGame();}
+  },1000);
+}
+
+function checkAnswer(answer){
+  clearInterval(timer);
+  if(answer===questions[currentQuestion].correct){
+    score++; currentQuestion++; nextQuestion();
+  }else endGame();
+}
+
+function endGame(){
+  clearInterval(timer);
+  quizScreen.style.display="none"; endScreen.style.display="block";
+  scoreDisplay.textContent=`${playerName}, dein Ergebnis: ${score} Punkte`;
+
+  // 💾 Pobranie aktualnej topki z JSONBin
+  fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+    method:"GET",
+    headers: { "X-Master-Key": SECRET_KEY }
+  })
+  .then(r=>r.json())
+  .then(data=>{
+    const scores=data.record.leaderboard||[];
+    scores.push({name:playerName,score});
+    scores.sort((a,b)=>b.score-a.score);
+    // 🔄 Zapis topki z powrotem do JSONBin
+    fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`,{
+      method:"PUT",
+      headers:{
+        "Content-Type":"application/json",
+        "X-Master-Key": SECRET_KEY,
+        "X-Bin-Versioning":"false"
+      },
+      body: JSON.stringify({...data.record, leaderboard:scores})
+    })
+    .then(()=>updateLeaderboard(scores));
+  });
+}
+
+function updateLeaderboard(scores){
+  leaderboardTable.innerHTML="";
+  scores.slice(0,20).forEach((p,i)=>{
+    const row=document.createElement("tr");
+    row.innerHTML=`<td>${i+1}</td><td>${p.name}</td><td>${p.score}</td>`;
+    leaderboardTable.appendChild(row);
+  });
+}
+</script>
+</body>
+</html>
